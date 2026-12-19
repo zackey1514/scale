@@ -285,7 +285,7 @@
 						{/if}
 						{#if labelMode === 'both'}
 							<text
-								class="font-stretch-[78%]"
+								class="font-stretch-78%"
 								x={marker.x}
 								y={marker.y + NAME_LABEL_OFFSET}
 								font-size={NAME_LABEL_SIZE}
@@ -293,7 +293,7 @@
 								{marker.note.name}
 							</text>
 							<text
-								class="font-stretch-[78%]"
+								class="font-stretch-78%"
 								x={marker.x}
 								y={marker.y + DEGREE_LABEL_OFFSET}
 								font-size={DEGREE_LABEL_SIZE}
@@ -302,7 +302,7 @@
 							</text>
 						{:else}
 							<text
-								class="font-stretch-[78%]"
+								class="font-stretch-78%"
 								x={marker.x}
 								y={marker.y}
 								font-size={SINGLE_LABEL_SIZE}
