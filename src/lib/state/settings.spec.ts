@@ -36,7 +36,7 @@ const DEFAULTS = snapshot(new Settings());
 describe('既定値', () => {
 	it('C メジャー、スタンダード、両方表示、15フレット、カポなし', () => {
 		expect(DEFAULTS).toEqual({
-			boards: [{ key: 'C', scaleId: SCALES[0].id }],
+			boards: [{ key: 0, scaleId: SCALES[0].id }],
 			tuning: STANDARD,
 			labelMode: 'both',
 			frets: 15,
@@ -72,9 +72,21 @@ describe('派生値', () => {
 
 	it('キーとスケールから構成音を求める', () => {
 		const [board] = new Settings().boards;
-		board.key = 'A';
+		board.key = 9;
 		board.scaleId = 'minor-pentatonic';
 		expect(board.notes.map((note) => note.name)).toEqual(['A', 'C', 'D', 'E', 'G']);
+	});
+
+	it('黒鍵のキーは、スケールに合うほうの音名で綴る', () => {
+		const [board] = new Settings().boards;
+		board.key = 3;
+		expect(board.keyName).toBe('E♭');
+		expect(board.notes.map((note) => note.name)).toEqual(['E♭', 'F', 'G', 'A♭', 'B♭', 'C', 'D']);
+
+		board.key = 1;
+		board.scaleId = 'minor';
+		expect(board.keyName).toBe('C♯');
+		expect(board.notes[0].name).toBe('C♯');
 	});
 
 	it('C メジャーの noteNames は ♯ 表記の12音', () => {
@@ -86,7 +98,7 @@ describe('派生値', () => {
 
 	it('F メジャーの noteNames は ♭ 表記になる', () => {
 		const [board] = new Settings().boards;
-		board.key = 'F';
+		board.key = 5;
 		expect(board.noteNames).toHaveLength(12);
 		expect(board.noteNames[1]).toBe('D♭');
 		expect(board.noteNames[10]).toBe('B♭');
@@ -112,21 +124,21 @@ describe('派生値', () => {
 describe('addBoard と removeBoard', () => {
 	it('末尾の指板と同じキーとスケールで追加する', () => {
 		const settings = new Settings();
-		settings.boards[0].key = 'G';
+		settings.boards[0].key = 7;
 		settings.boards[0].scaleId = 'dorian';
 		settings.addBoard();
 		expect(snapshot(settings).boards).toEqual([
-			{ key: 'G', scaleId: 'dorian' },
-			{ key: 'G', scaleId: 'dorian' }
+			{ key: 7, scaleId: 'dorian' },
+			{ key: 7, scaleId: 'dorian' }
 		]);
 	});
 
 	it('追加した指板のキーを変えても元の指板は変わらない', () => {
 		const settings = new Settings();
 		settings.addBoard();
-		settings.boards[1].key = 'D';
-		expect(settings.boards[0].key).toBe('C');
-		expect(settings.boards[1].notes[0].name).toBe('D');
+		settings.boards[1].key = 2;
+		expect(settings.boards[0].key).toBe(0);
+		expect(settings.boards[1].keyName).toBe('D');
 	});
 
 	it('MAX_BOARDS を超えては追加しない', () => {
@@ -140,10 +152,10 @@ describe('addBoard と removeBoard', () => {
 		const settings = new Settings();
 		settings.addBoard();
 		settings.addBoard();
-		settings.boards[1].key = 'D';
-		settings.boards[2].key = 'E';
+		settings.boards[1].key = 2;
+		settings.boards[2].key = 4;
 		settings.removeBoard(settings.boards[1].id);
-		expect(settings.boards.map((board) => board.key)).toEqual(['C', 'E']);
+		expect(settings.boards.map((board) => board.key)).toEqual([0, 4]);
 	});
 
 	it('最後の1枚は削除しない', () => {
@@ -210,10 +222,10 @@ describe('save と restore', () => {
 	it('保存した設定を別のインスタンスで復元できる', () => {
 		const storage = fakeStorage();
 		const source = new Settings();
-		source.boards[0].key = 'E♭';
+		source.boards[0].key = 3;
 		source.boards[0].scaleId = 'lydian';
 		source.addBoard();
-		source.boards[1].key = 'B♭';
+		source.boards[1].key = 10;
 		source.boards[1].scaleId = 'mixolydian';
 		source.applyPreset('dadgad');
 		source.tune(1, 6);
@@ -268,8 +280,11 @@ describe('restore の不正値耐性', () => {
 	});
 
 	it.each([
-		['未知のキー', { boards: [{ key: 'H' }] }],
-		['文字列でないキー', { boards: [{ key: 0 }] }],
+		['音名として読めないキー', { boards: [{ key: 'H' }] }],
+		['ダブルシャープのキー', { boards: [{ key: 'C♯♯' }] }],
+		['範囲外のキー', { boards: [{ key: 12 }] }],
+		['整数でないキー', { boards: [{ key: 1.5 }] }],
+		['null のキー', { boards: [{ key: null }] }],
 		['未知のスケール id', { boards: [{ scaleId: 'no-such-scale' }] }],
 		['文字列でないスケール id', { boards: [{ scaleId: null }] }],
 		['空の boards', { boards: [] }],
@@ -303,7 +318,7 @@ describe('restore の不正値耐性', () => {
 		});
 		expect(snapshot(settings)).toEqual({
 			...DEFAULTS,
-			boards: [{ key: 'C', scaleId: 'blues' }],
+			boards: [{ key: 0, scaleId: 'blues' }],
 			labelMode: 'name',
 			frets: 22
 		});
@@ -311,22 +326,22 @@ describe('restore の不正値耐性', () => {
 
 	it('不正な項目は、復元前に設定されていた値を変えない', () => {
 		const settings = new Settings();
-		settings.boards[0].key = 'G';
+		settings.boards[0].key = 7;
 		settings.restore(fakeStorage(JSON.stringify({ boards: [{ key: 'H' }], frets: 12 })));
-		expect(settings.boards[0].key).toBe('G');
+		expect(settings.boards[0].key).toBe(7);
 		expect(settings.frets).toBe(12);
 	});
 
 	it('不正な指板は飛ばし、残りを順に復元する', () => {
-		const settings = restored({ boards: [null, { key: 'D' }, 3, { key: 'A', scaleId: 'blues' }] });
+		const settings = restored({ boards: [null, { key: 2 }, 3, { key: 9, scaleId: 'blues' }] });
 		expect(snapshot(settings).boards).toEqual([
-			{ key: 'D', scaleId: SCALES[0].id },
-			{ key: 'A', scaleId: 'blues' }
+			{ key: 2, scaleId: SCALES[0].id },
+			{ key: 9, scaleId: 'blues' }
 		]);
 	});
 
 	it('MAX_BOARDS を超える指板は切り捨てる', () => {
-		const boards = Array.from({ length: MAX_BOARDS + 3 }, () => ({ key: 'E' }));
+		const boards = Array.from({ length: MAX_BOARDS + 3 }, () => ({ key: 4 }));
 		expect(restored({ boards }).boards).toHaveLength(MAX_BOARDS);
 	});
 
@@ -334,22 +349,25 @@ describe('restore の不正値耐性', () => {
 		const settings = new Settings();
 		settings.addBoard();
 		settings.addBoard();
-		settings.restore(fakeStorage(JSON.stringify({ boards: [{ key: 'D' }] })));
-		expect(snapshot(settings).boards).toEqual([{ key: 'D', scaleId: SCALES[0].id }]);
+		settings.restore(fakeStorage(JSON.stringify({ boards: [{ key: 2 }] })));
+		expect(snapshot(settings).boards).toEqual([{ key: 2, scaleId: SCALES[0].id }]);
 	});
 
 	it('指板が1枚だった頃の保存(直下の key と scaleId)も復元する', () => {
 		const settings = restored({ key: 'E♭', scaleId: 'lydian', frets: 22 });
 		expect(snapshot(settings)).toEqual({
 			...DEFAULTS,
-			boards: [{ key: 'E♭', scaleId: 'lydian' }],
+			boards: [{ key: 3, scaleId: 'lydian' }],
 			frets: 22
 		});
 	});
 
+	it('キーを音名で保存していた頃の boards も、ピッチクラスに直して復元する', () => {
+		const settings = restored({ boards: [{ key: 'C♯' }, { key: 'D♭' }, { key: 'B' }] });
+		expect(settings.boards.map((board) => board.key)).toEqual([1, 1, 11]);
+	});
+
 	it('余分な項目があっても正しい項目は復元する', () => {
-		expect(restored({ boards: [{ key: 'D', unknown: true }], unknown: true }).boards[0].key).toBe(
-			'D'
-		);
+		expect(restored({ boards: [{ key: 2, unknown: true }], unknown: true }).boards[0].key).toBe(2);
 	});
 });

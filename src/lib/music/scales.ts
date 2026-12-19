@@ -1,5 +1,6 @@
 import {
 	accidentalOffset,
+	keySpellings,
 	LETTER_PITCH_CLASSES,
 	LETTERS,
 	letterIndex,
@@ -49,15 +50,10 @@ export type ScaleNote = {
 	isRoot: boolean;
 };
 
-/**
- * キーとスケールから構成音を求める。
- * 音名はディグリーの数字に対応する幹音で綴る(F メジャーの4度は A♯ ではなく B♭)。
- * ダブルシャープやダブルフラットになる音だけは、読みやすい異名同音に置き換える。
- */
-export function scaleNotes(key: string, scale: Scale): ScaleNote[] {
+/** ディグリーの数字に対応する幹音で綴ったときの、各構成音の幹音と臨時記号の数(♯ が正) */
+function spell(key: string, scale: Scale) {
 	const rootLetter = letterIndex(key);
 	const rootPitchClass = pitchClass(key);
-	const flatKey = key.includes('♭');
 
 	return scale.degrees.map((degree) => {
 		const step = Number.parseInt(degree.replace(/[♯♭]/g, ''), 10) - 1;
@@ -67,13 +63,39 @@ export function scaleNotes(key: string, scale: Scale): ScaleNote[] {
 			12
 		);
 		const accidental = mod(notePitchClass - LETTER_PITCH_CLASSES[letter] + 6, 12) - 6;
-		const name =
+		return { degree, letter, accidental, pitchClass: notePitchClass };
+	});
+}
+
+/**
+ * キーとスケールから構成音を求める。
+ * 音名はディグリーの数字に対応する幹音で綴る(F メジャーの4度は A♯ ではなく B♭)。
+ * ダブルシャープやダブルフラットになる音だけは、読みやすい異名同音に置き換える。
+ */
+export function scaleNotes(key: string, scale: Scale): ScaleNote[] {
+	const flatKey = key.includes('♭');
+
+	return spell(key, scale).map(({ degree, letter, accidental, pitchClass }) => ({
+		pitchClass,
+		name:
 			Math.abs(accidental) <= 1
 				? LETTERS[letter] + ['♭', '', '♯'][accidental + 1]
-				: pitchClassName(notePitchClass, flatKey);
+				: pitchClassName(pitchClass, flatKey),
+		degree,
+		isRoot: degree === '1'
+	}));
+}
 
-		return { pitchClass: notePitchClass, name, degree, isRoot: degree === '1' };
-	});
+/**
+ * ルートのピッチクラスとスケールから、キーの綴りを決める(D♯/E♭ のメジャーなら E♭)。
+ * 構成音を綴ったときに臨時記号が少ないほうを選ぶ。7音のスケールでは調号の少ないほうと一致する。
+ * ダブルシャープとダブルフラットは2つと数え、同数ならよく使われる呼び名にする。
+ */
+export function keyName(root: number, scale: Scale): string {
+	const cost = (key: string) =>
+		spell(key, scale).reduce((sum, note) => sum + Math.abs(note.accidental), 0);
+	// sort は安定なので、同数なら keySpellings の並び(よく使われるほうが先)が残る
+	return keySpellings(root).sort((a, b) => cost(a) - cost(b))[0];
 }
 
 /** スケール外の音を ♭ で書くほうが自然かどうか(構成音に ♭ が多ければ true) */

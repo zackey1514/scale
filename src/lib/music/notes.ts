@@ -6,27 +6,22 @@ export const LETTER_PITCH_CLASSES = [0, 2, 4, 5, 7, 9, 11] as const;
 const SHARP_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'] as const;
 const FLAT_NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'] as const;
 
-/** 選べるキー。C♯ と D♭ のような異名同音は、スケールの綴りが変わるので別々に持つ */
-export const KEYS = [
-	'C',
-	'C♯',
-	'D♭',
-	'D',
-	'D♯',
-	'E♭',
-	'E',
-	'F',
-	'F♯',
-	'G♭',
-	'G',
-	'G♯',
-	'A♭',
-	'A',
-	'A♯',
-	'B♭',
-	'B'
-] as const;
-export type Key = (typeof KEYS)[number];
+/**
+ * キーのボタンに出すラベル。添字がルートのピッチクラス。
+ * 黒鍵は ♯ と ♭ を併記し、どちらで綴るかはスケールを見て keyName が決める
+ */
+export const KEY_LABELS: readonly string[] = SHARP_NAMES.map((sharp, index) =>
+	sharp === FLAT_NAMES[index] ? sharp : `${sharp}/${FLAT_NAMES[index]}`
+);
+
+/** 黒鍵の、単独でよく使われるほうの呼び名。メジャーキーにしたとき調号が少ないほうにあたる */
+const COMMON_NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'] as const;
+
+/** ルートの綴りの候補。先頭がよく使われるほうで、白鍵は1つだけ */
+export function keySpellings(pitchClass: number): string[] {
+	const index = mod(pitchClass, 12);
+	return [...new Set([COMMON_NAMES[index], SHARP_NAMES[index], FLAT_NAMES[index]])];
+}
 
 export const mod = (value: number, modulus: number) => ((value % modulus) + modulus) % modulus;
 

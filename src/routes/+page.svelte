@@ -3,12 +3,12 @@
 	import Fretboard from '#lib/components/Fretboard.svelte';
 	import Picker from '#lib/components/Picker.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
-	import { KEYS, type Key, SCALES, TUNINGS } from '#lib/music/index.ts';
+	import { KEY_LABELS, SCALES, TUNINGS } from '#lib/music/index.ts';
 	import { FRET_COUNTS, type LabelMode, MAX_CAPO, Settings } from '#lib/state/settings.svelte.ts';
 
 	const settings = new Settings();
 
-	const keyOptions = KEYS.map((key) => ({ value: key, label: key }));
+	const keyOptions = KEY_LABELS.map((label, pitchClass) => ({ value: String(pitchClass), label }));
 	const scaleOptions = SCALES.map((scale) => ({ value: scale.id, label: scale.name }));
 	const tuningOptions = TUNINGS.map((tuning) => ({ value: tuning.id, label: tuning.name }));
 	const fretOptions = FRET_COUNTS.map((count) => ({ value: String(count), label: String(count) }));
@@ -31,7 +31,7 @@
 
 <svelte:head>
 	<title>
-		{settings.boards.map((board) => `${board.key} ${board.scale.name}`).join(' → ')} | ギタースケール
+		{settings.boards.map((board) => `${board.keyName} ${board.scale.name}`).join(' → ')} | ギタースケール
 	</title>
 </svelte:head>
 
@@ -54,14 +54,14 @@
 					class="text-4xl leading-tight font-extrabold text-balance sm:text-6xl"
 					style:font-stretch="125%"
 				>
-					{board.key}
+					{board.keyName}
 					{board.scale.name}
 				</h2>
 				{#if settings.canRemoveBoard}
 					<button
 						type="button"
 						class={[buttonClass, 'mt-1.5 sm:mt-4']}
-						aria-label="{board.key} {board.scale.name} の指板を削除"
+						aria-label="{board.keyName} {board.scale.name} の指板を削除"
 						onclick={() => settings.removeBoard(board.id)}
 					>
 						削除
@@ -84,9 +84,9 @@
 					<Segmented
 						label="キー"
 						options={keyOptions}
-						value={board.key}
+						value={String(board.key)}
 						onValueChange={(value) => {
-							board.key = value as Key;
+							board.key = Number(value);
 						}}
 					/>
 				</div>

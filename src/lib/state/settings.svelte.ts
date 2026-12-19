@@ -1,7 +1,7 @@
 import {
 	findTuning,
-	KEYS,
-	type Key,
+	keyName,
+	pitchClass,
 	pitchClassName,
 	prefersFlats,
 	SCALES,
@@ -29,6 +29,9 @@ const isPitchClass = (value: unknown): value is number =>
 const isCapo = (value: unknown): value is number =>
 	typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_CAPO;
 
+const isKeyName = (value: unknown): value is string =>
+	typeof value === 'string' && /^[A-G][♯♭]?$/.test(value);
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null;
 
@@ -39,11 +42,13 @@ const isOneOf = <T>(values: readonly T[], value: unknown): value is T =>
 export class Board {
 	/** 一覧の中で指板を見分けるための番号。保存はしない */
 	readonly id: number;
-	key = $state<Key>('C');
+	/** ルートのピッチクラス。♯ と ♭ のどちらで綴るかは持たず、スケールから keyName で決める */
+	key = $state(0);
 	scaleId = $state(SCALES[0].id);
 
 	readonly scale: Scale = $derived(SCALES.find((scale) => scale.id === this.scaleId) ?? SCALES[0]);
-	readonly notes: ScaleNote[] = $derived(scaleNotes(this.key, this.scale));
+	readonly keyName: string = $derived(keyName(this.key, this.scale));
+	readonly notes: ScaleNote[] = $derived(scaleNotes(this.keyName, this.scale));
 	readonly noteNames: string[] = $derived.by(() => {
 		const flat = prefersFlats(this.notes);
 		return Array.from({ length: 12 }, (_, pitchClass) => pitchClassName(pitchClass, flat));
@@ -116,7 +121,9 @@ export class Settings {
 		if (entries.length > 0) {
 			this.boards = entries.slice(0, MAX_BOARDS).map((entry, index) => {
 				const board = this.boards[index] ?? this.#createBoard();
-				if (isOneOf(KEYS, entry.key)) board.key = entry.key;
+				if (isPitchClass(entry.key)) board.key = entry.key;
+				// キーを音名('E♭' など)で保存していた頃の値は、ピッチクラスに直して読む
+				else if (isKeyName(entry.key)) board.key = pitchClass(entry.key);
 				if (SCALES.some((scale) => scale.id === entry.scaleId)) {
 					board.scaleId = entry.scaleId as string;
 				}

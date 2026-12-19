@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
 	findTuning,
-	KEYS,
+	KEY_LABELS,
+	keyName,
+	keySpellings,
 	pitchClass,
 	pitchClassName,
 	prefersFlats,
@@ -69,7 +71,9 @@ describe('scaleNotes', () => {
 	});
 
 	it('すべてのキーとスケールで、構成音がディグリーどおりの音程になる', () => {
-		for (const key of KEYS) {
+		const keys = KEY_LABELS.flatMap((_, root) => keySpellings(root));
+		expect(keys).toHaveLength(17);
+		for (const key of keys) {
 			for (const scale of SCALES) {
 				const notes = scaleNotes(key, scale);
 				expect(notes).toHaveLength(scale.degrees.length);
@@ -79,6 +83,88 @@ describe('scaleNotes', () => {
 						note.pitchClass
 					);
 				}
+			}
+		}
+	});
+});
+
+describe('keyName', () => {
+	const keyNames = (id: string) => KEY_LABELS.map((_, root) => keyName(root, scaleById(id)));
+
+	it('ボタンのラベルは黒鍵だけ ♯ と ♭ を併記する', () => {
+		expect(KEY_LABELS).toEqual([
+			'C',
+			'C♯/D♭',
+			'D',
+			'D♯/E♭',
+			'E',
+			'F',
+			'F♯/G♭',
+			'G',
+			'G♯/A♭',
+			'A',
+			'A♯/B♭',
+			'B'
+		]);
+	});
+
+	it('メジャーは調号の少ないほうで綴る', () => {
+		expect(keyNames('major')).toEqual([
+			'C',
+			'D♭',
+			'D',
+			'E♭',
+			'E',
+			'F',
+			'F♯',
+			'G',
+			'A♭',
+			'A',
+			'B♭',
+			'B'
+		]);
+	});
+
+	it('ナチュラルマイナーは調号の少ないほうで綴る', () => {
+		expect(keyNames('minor')).toEqual([
+			'C',
+			'C♯',
+			'D',
+			'E♭',
+			'E',
+			'F',
+			'F♯',
+			'G',
+			'G♯',
+			'A',
+			'B♭',
+			'B'
+		]);
+	});
+
+	it('モードは親のメジャースケールの調号で決まる', () => {
+		// F♯ リディアンは C♯ メジャー(♯7つ)、G♭ リディアンは D♭ メジャー(♭5つ)の音
+		expect(keyName(6, scaleById('lydian'))).toBe('G♭');
+		// A♯ ロクリアンは B メジャー(♯5つ)、B♭ ロクリアンは C♭ メジャー(♭7つ)の音
+		expect(keyName(10, scaleById('locrian'))).toBe('A♯');
+	});
+
+	it('ダブルシャープやダブルフラットが要る綴りは避ける', () => {
+		// G♯ ハーモニックマイナーは F𝄪、D♭ ハーモニックマイナーは B𝄫 が要る
+		expect(keyName(1, scaleById('harmonic-minor'))).toBe('C♯');
+		expect(keyName(3, scaleById('harmonic-minor'))).toBe('E♭');
+	});
+
+	it('臨時記号が同数なら、よく使われる呼び名にする', () => {
+		expect(keyName(6, scaleById('major'))).toBe('F♯');
+		expect(keyName(3, scaleById('minor'))).toBe('E♭');
+		expect(keyName(1, scaleById('mixolydian'))).toBe('D♭');
+	});
+
+	it('どのスケールでも、綴りはルートのピッチクラスと一致する', () => {
+		for (const scale of SCALES) {
+			for (let root = 0; root < 12; root++) {
+				expect(pitchClass(keyName(root, scale)), `${root} ${scale.name}`).toBe(root);
 			}
 		}
 	});
