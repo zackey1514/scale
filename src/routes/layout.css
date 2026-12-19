@@ -1,0 +1,45 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/archivo/wdth.css';
+@plugin '@tailwindcss/typography';
+
+/*
+ * 色はギターの素材から取っている。
+ * paper / ink / muted / line はページの地と文字で、ダークモードで入れ替わる。
+ * board(ローズウッド)、fret(ニッケル)、pearl(インレイ)、root(ルート音の赤)は指板の色。
+ */
+@theme {
+	--font-sans:
+		'Archivo Variable', system-ui, 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic', sans-serif;
+
+	--color-paper: #e4ecea;
+	--color-ink: #16202b;
+	--color-muted: #5b6875;
+	--color-line: #b4c2c1;
+
+	--color-board: #2b1d1a;
+	--color-fret: #b9bec4;
+	--color-pearl: #f3eee1;
+	--color-root: #c9301f;
+}
+
+@layer base {
+	:root {
+		color-scheme: light dark;
+	}
+
+	@media (prefers-color-scheme: dark) {
+		:root {
+			--color-paper: #121a21;
+			--color-ink: #e4ecea;
+			--color-muted: #93a0ab;
+			--color-line: #33424d;
+			--color-board: #38261f;
+			--color-root: #dc4a38;
+		}
+	}
+
+	body {
+		background-color: var(--color-paper);
+		color: var(--color-ink);
+	}
+}
