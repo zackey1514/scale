@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SCALES, TUNINGS } from '../music/index';
-import { FRET_COUNTS, LABEL_MODES, Settings } from './settings.svelte';
+import { FRET_COUNTS, LABEL_MODES, MAX_CAPO, Settings } from './settings.svelte';
 
 const STORAGE_KEY = 'scale:settings';
 const STANDARD = [4, 9, 2, 7, 11, 4];
@@ -28,19 +28,21 @@ const snapshot = (settings: Settings) => ({
 	scaleId: settings.scaleId,
 	tuning: [...settings.tuning],
 	labelMode: settings.labelMode,
-	frets: settings.frets
+	frets: settings.frets,
+	capo: settings.capo
 });
 
 const DEFAULTS = snapshot(new Settings());
 
 describe('既定値', () => {
-	it('C メジャー、スタンダード、両方表示、15フレット', () => {
+	it('C メジャー、スタンダード、両方表示、15フレット、カポなし', () => {
 		expect(DEFAULTS).toEqual({
 			key: 'C',
 			scaleId: SCALES[0].id,
 			tuning: STANDARD,
 			labelMode: 'both',
-			frets: 15
+			frets: 15,
+			capo: 0
 		});
 	});
 
@@ -157,10 +159,11 @@ describe('save と restore', () => {
 		const source = new Settings();
 		source.key = 'E♭';
 		source.scaleId = 'lydian';
-		source.applyPreset('open-g');
+		source.applyPreset('dadgad');
 		source.tune(1, 6);
 		source.labelMode = 'degree';
 		source.frets = 24;
+		source.capo = 3;
 		source.save(storage);
 
 		const target = new Settings();
@@ -223,7 +226,11 @@ describe('restore の不正値耐性', () => {
 		['オブジェクトの tuning', { tuning: { 0: 4, length: 1 } }],
 		['未知の labelMode', { labelMode: 'none' }],
 		['FRET_COUNTS にない frets', { frets: 13 }],
-		['文字列の frets', { frets: '24' }]
+		['文字列の frets', { frets: '24' }],
+		['負の capo', { capo: -1 }],
+		['MAX_CAPO を超える capo', { capo: MAX_CAPO + 1 }],
+		['整数でない capo', { capo: 2.5 }],
+		['文字列の capo', { capo: '2' }]
 	])('%s は無視して既定値のまま', (_, saved) => {
 		expect(snapshot(restored(saved))).toEqual(DEFAULTS);
 	});

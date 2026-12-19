@@ -100,6 +100,7 @@ describe('tunings', () => {
 	it('開放弦の並びからプリセットを見つける', () => {
 		expect(findTuning([2, 9, 2, 7, 11, 4])?.id).toBe('drop-d');
 		expect(findTuning([2, 9, 2, 7, 9, 2])?.id).toBe('dadgad');
+		expect(findTuning([5, 9, 0, 7, 0, 4])?.id).toBe('facgce');
 	});
 
 	it('どのプリセットとも違えば undefined', () => {
