@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SCALES, TUNINGS } from '../music/index';
-import { FRET_COUNTS, LABEL_MODES, MAX_CAPO, Settings } from './settings.svelte';
+import { FRET_COUNTS, LABEL_MODES, MAX_BOARDS, MAX_CAPO, Settings } from './settings.svelte';
 
 const STORAGE_KEY = 'scale:settings';
 const STANDARD = [4, 9, 2, 7, 11, 4];
@@ -24,8 +24,7 @@ const restored = (saved: unknown) => {
 };
 
 const snapshot = (settings: Settings) => ({
-	key: settings.key,
-	scaleId: settings.scaleId,
+	boards: settings.boards.map((board) => ({ key: board.key, scaleId: board.scaleId })),
 	tuning: [...settings.tuning],
 	labelMode: settings.labelMode,
 	frets: settings.frets,
@@ -37,8 +36,7 @@ const DEFAULTS = snapshot(new Settings());
 describe('既定値', () => {
 	it('C メジャー、スタンダード、両方表示、15フレット、カポなし', () => {
 		expect(DEFAULTS).toEqual({
-			key: 'C',
-			scaleId: SCALES[0].id,
+			boards: [{ key: 'C', scaleId: SCALES[0].id }],
 			tuning: STANDARD,
 			labelMode: 'both',
 			frets: 15,
@@ -61,37 +59,37 @@ describe('既定値', () => {
 
 describe('派生値', () => {
 	it('scaleId に対応するスケールを返す', () => {
-		const settings = new Settings();
-		settings.scaleId = 'dorian';
-		expect(settings.scale.id).toBe('dorian');
+		const [board] = new Settings().boards;
+		board.scaleId = 'dorian';
+		expect(board.scale.id).toBe('dorian');
 	});
 
 	it('未知の scaleId なら先頭のスケールにする', () => {
-		const settings = new Settings();
-		settings.scaleId = 'no-such-scale';
-		expect(settings.scale).toBe(SCALES[0]);
+		const [board] = new Settings().boards;
+		board.scaleId = 'no-such-scale';
+		expect(board.scale).toBe(SCALES[0]);
 	});
 
 	it('キーとスケールから構成音を求める', () => {
-		const settings = new Settings();
-		settings.key = 'A';
-		settings.scaleId = 'minor-pentatonic';
-		expect(settings.notes.map((note) => note.name)).toEqual(['A', 'C', 'D', 'E', 'G']);
+		const [board] = new Settings().boards;
+		board.key = 'A';
+		board.scaleId = 'minor-pentatonic';
+		expect(board.notes.map((note) => note.name)).toEqual(['A', 'C', 'D', 'E', 'G']);
 	});
 
 	it('C メジャーの noteNames は ♯ 表記の12音', () => {
-		const { noteNames } = new Settings();
+		const { noteNames } = new Settings().boards[0];
 		expect(noteNames).toHaveLength(12);
 		expect(noteNames[1]).toBe('C♯');
 		expect(noteNames[10]).toBe('A♯');
 	});
 
 	it('F メジャーの noteNames は ♭ 表記になる', () => {
-		const settings = new Settings();
-		settings.key = 'F';
-		expect(settings.noteNames).toHaveLength(12);
-		expect(settings.noteNames[1]).toBe('D♭');
-		expect(settings.noteNames[10]).toBe('B♭');
+		const [board] = new Settings().boards;
+		board.key = 'F';
+		expect(board.noteNames).toHaveLength(12);
+		expect(board.noteNames[1]).toBe('D♭');
+		expect(board.noteNames[10]).toBe('B♭');
 	});
 
 	it('スタンダードなら preset.id は standard', () => {
@@ -108,6 +106,61 @@ describe('派生値', () => {
 		const settings = new Settings();
 		settings.tune(0, 2);
 		expect(settings.preset?.id).toBe('drop-d');
+	});
+});
+
+describe('addBoard と removeBoard', () => {
+	it('末尾の指板と同じキーとスケールで追加する', () => {
+		const settings = new Settings();
+		settings.boards[0].key = 'G';
+		settings.boards[0].scaleId = 'dorian';
+		settings.addBoard();
+		expect(snapshot(settings).boards).toEqual([
+			{ key: 'G', scaleId: 'dorian' },
+			{ key: 'G', scaleId: 'dorian' }
+		]);
+	});
+
+	it('追加した指板のキーを変えても元の指板は変わらない', () => {
+		const settings = new Settings();
+		settings.addBoard();
+		settings.boards[1].key = 'D';
+		expect(settings.boards[0].key).toBe('C');
+		expect(settings.boards[1].notes[0].name).toBe('D');
+	});
+
+	it('MAX_BOARDS を超えては追加しない', () => {
+		const settings = new Settings();
+		for (let i = 0; i < MAX_BOARDS + 2; i++) settings.addBoard();
+		expect(settings.boards).toHaveLength(MAX_BOARDS);
+		expect(settings.canAddBoard).toBe(false);
+	});
+
+	it('指定した指板だけを削除する', () => {
+		const settings = new Settings();
+		settings.addBoard();
+		settings.addBoard();
+		settings.boards[1].key = 'D';
+		settings.boards[2].key = 'E';
+		settings.removeBoard(settings.boards[1].id);
+		expect(settings.boards.map((board) => board.key)).toEqual(['C', 'E']);
+	});
+
+	it('最後の1枚は削除しない', () => {
+		const settings = new Settings();
+		expect(settings.canRemoveBoard).toBe(false);
+		settings.removeBoard(settings.boards[0].id);
+		expect(settings.boards).toHaveLength(1);
+	});
+
+	it('削除と追加を繰り返しても id は重複しない', () => {
+		const settings = new Settings();
+		settings.addBoard();
+		settings.removeBoard(settings.boards[0].id);
+		settings.addBoard();
+		settings.restore(fakeStorage(JSON.stringify({ boards: [{}, {}, {}] })));
+		const ids = settings.boards.map((board) => board.id);
+		expect(new Set(ids).size).toBe(ids.length);
 	});
 });
 
@@ -157,8 +210,11 @@ describe('save と restore', () => {
 	it('保存した設定を別のインスタンスで復元できる', () => {
 		const storage = fakeStorage();
 		const source = new Settings();
-		source.key = 'E♭';
-		source.scaleId = 'lydian';
+		source.boards[0].key = 'E♭';
+		source.boards[0].scaleId = 'lydian';
+		source.addBoard();
+		source.boards[1].key = 'B♭';
+		source.boards[1].scaleId = 'mixolydian';
 		source.applyPreset('dadgad');
 		source.tune(1, 6);
 		source.labelMode = 'degree';
@@ -212,10 +268,13 @@ describe('restore の不正値耐性', () => {
 	});
 
 	it.each([
-		['未知のキー', { key: 'H' }],
-		['文字列でないキー', { key: 0 }],
-		['未知のスケール id', { scaleId: 'no-such-scale' }],
-		['文字列でないスケール id', { scaleId: null }],
+		['未知のキー', { boards: [{ key: 'H' }] }],
+		['文字列でないキー', { boards: [{ key: 0 }] }],
+		['未知のスケール id', { boards: [{ scaleId: 'no-such-scale' }] }],
+		['文字列でないスケール id', { boards: [{ scaleId: null }] }],
+		['空の boards', { boards: [] }],
+		['オブジェクトでない指板だけの boards', { boards: [null, 'C', 1] }],
+		['配列でない boards', { boards: 'C' }],
 		['範囲外の弦', { tuning: [4, 9, 2, 7, 11, 12] }],
 		['負の弦', { tuning: [-1, 9, 2, 7, 11, 4] }],
 		['整数でない弦', { tuning: [4.5, 9, 2, 7, 11, 4] }],
@@ -237,15 +296,14 @@ describe('restore の不正値耐性', () => {
 
 	it('1項目が不正でも他の正しい項目は復元する', () => {
 		const settings = restored({
-			key: 'H',
-			scaleId: 'blues',
+			boards: [{ key: 'H', scaleId: 'blues' }],
 			tuning: [2, 9, 2, 7, 11, 99],
 			labelMode: 'name',
 			frets: 22
 		});
 		expect(snapshot(settings)).toEqual({
 			...DEFAULTS,
-			scaleId: 'blues',
+			boards: [{ key: 'C', scaleId: 'blues' }],
 			labelMode: 'name',
 			frets: 22
 		});
@@ -253,13 +311,45 @@ describe('restore の不正値耐性', () => {
 
 	it('不正な項目は、復元前に設定されていた値を変えない', () => {
 		const settings = new Settings();
-		settings.key = 'G';
-		settings.restore(fakeStorage(JSON.stringify({ key: 'H', frets: 12 })));
-		expect(settings.key).toBe('G');
+		settings.boards[0].key = 'G';
+		settings.restore(fakeStorage(JSON.stringify({ boards: [{ key: 'H' }], frets: 12 })));
+		expect(settings.boards[0].key).toBe('G');
 		expect(settings.frets).toBe(12);
 	});
 
+	it('不正な指板は飛ばし、残りを順に復元する', () => {
+		const settings = restored({ boards: [null, { key: 'D' }, 3, { key: 'A', scaleId: 'blues' }] });
+		expect(snapshot(settings).boards).toEqual([
+			{ key: 'D', scaleId: SCALES[0].id },
+			{ key: 'A', scaleId: 'blues' }
+		]);
+	});
+
+	it('MAX_BOARDS を超える指板は切り捨てる', () => {
+		const boards = Array.from({ length: MAX_BOARDS + 3 }, () => ({ key: 'E' }));
+		expect(restored({ boards }).boards).toHaveLength(MAX_BOARDS);
+	});
+
+	it('保存より多く開いていた指板は、復元で保存の枚数に戻る', () => {
+		const settings = new Settings();
+		settings.addBoard();
+		settings.addBoard();
+		settings.restore(fakeStorage(JSON.stringify({ boards: [{ key: 'D' }] })));
+		expect(snapshot(settings).boards).toEqual([{ key: 'D', scaleId: SCALES[0].id }]);
+	});
+
+	it('指板が1枚だった頃の保存(直下の key と scaleId)も復元する', () => {
+		const settings = restored({ key: 'E♭', scaleId: 'lydian', frets: 22 });
+		expect(snapshot(settings)).toEqual({
+			...DEFAULTS,
+			boards: [{ key: 'E♭', scaleId: 'lydian' }],
+			frets: 22
+		});
+	});
+
 	it('余分な項目があっても正しい項目は復元する', () => {
-		expect(restored({ key: 'D', unknown: true }).key).toBe('D');
+		expect(restored({ boards: [{ key: 'D', unknown: true }], unknown: true }).boards[0].key).toBe(
+			'D'
+		);
 	});
 });

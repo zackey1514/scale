@@ -18,6 +18,8 @@ export type LabelMode = (typeof LABEL_MODES)[number];
 export const FRET_COUNTS = [12, 15, 22, 24] as const;
 /** カポを付けられる最大のフレット。最小のフレット数(12)より手前に収める */
 export const MAX_CAPO = 11;
+/** 並べられる指板の数の上限 */
+export const MAX_BOARDS = 6;
 
 const STORAGE_KEY = 'scale:settings';
 
@@ -27,17 +29,18 @@ const isPitchClass = (value: unknown): value is number =>
 const isCapo = (value: unknown): value is number =>
 	typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_CAPO;
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null;
+
 const isOneOf = <T>(values: readonly T[], value: unknown): value is T =>
 	values.includes(value as T);
 
-export class Settings {
+/** 指板1枚ぶんのキーとスケール。転調の前後を見比べるために複数並べる */
+export class Board {
+	/** 一覧の中で指板を見分けるための番号。保存はしない */
+	readonly id: number;
 	key = $state<Key>('C');
 	scaleId = $state(SCALES[0].id);
-	tuning = $state([...TUNINGS[0].strings]);
-	labelMode = $state<LabelMode>('both');
-	frets = $state(15);
-	/** カポを付けたフレット。0 はカポなし */
-	capo = $state(0);
 
 	readonly scale: Scale = $derived(SCALES.find((scale) => scale.id === this.scaleId) ?? SCALES[0]);
 	readonly notes: ScaleNote[] = $derived(scaleNotes(this.key, this.scale));
@@ -45,7 +48,44 @@ export class Settings {
 		const flat = prefersFlats(this.notes);
 		return Array.from({ length: 12 }, (_, pitchClass) => pitchClassName(pitchClass, flat));
 	});
+
+	constructor(id: number) {
+		this.id = id;
+	}
+}
+
+export class Settings {
+	#nextBoardId = 0;
+	/** キーとスケールは指板ごと。チューニングやカポなど楽器側の設定は全指板で共通 */
+	boards = $state<Board[]>([this.#createBoard()]);
+	tuning = $state([...TUNINGS[0].strings]);
+	labelMode = $state<LabelMode>('both');
+	frets = $state(15);
+	/** カポを付けたフレット。0 はカポなし */
+	capo = $state(0);
+
 	readonly preset: Tuning | undefined = $derived(findTuning(this.tuning));
+	readonly canAddBoard: boolean = $derived(this.boards.length < MAX_BOARDS);
+	readonly canRemoveBoard: boolean = $derived(this.boards.length > 1);
+
+	#createBoard(): Board {
+		return new Board(this.#nextBoardId++);
+	}
+
+	/** 末尾の指板と同じキーとスケールで追加する。そこから転調先に変えていく想定 */
+	addBoard(): void {
+		if (!this.canAddBoard) return;
+		const last = this.boards[this.boards.length - 1];
+		const board = this.#createBoard();
+		board.key = last.key;
+		board.scaleId = last.scaleId;
+		this.boards.push(board);
+	}
+
+	removeBoard(id: number): void {
+		if (!this.canRemoveBoard) return;
+		this.boards = this.boards.filter((board) => board.id !== id);
+	}
 
 	tune(string: number, pitchClass: number): void {
 		// 範囲外への代入は配列に穴を作り、保存後の復元で tuning ごと捨てられてしまう
@@ -64,15 +104,25 @@ export class Settings {
 		try {
 			// getItem 自体もプライベートモードなどで例外を投げることがある
 			const parsed: unknown = JSON.parse(storage.getItem(STORAGE_KEY) ?? 'null');
-			if (typeof parsed !== 'object' || parsed === null) return;
-			saved = parsed as Record<string, unknown>;
+			if (!isRecord(parsed)) return;
+			saved = parsed;
 		} catch {
 			return;
 		}
 
-		const { key, scaleId, tuning, labelMode, frets, capo } = saved;
-		if (isOneOf(KEYS, key)) this.key = key;
-		if (SCALES.some((scale) => scale.id === scaleId)) this.scaleId = scaleId as string;
+		const { boards, tuning, labelMode, frets, capo } = saved;
+		// 指板が1枚だった頃の保存は key と scaleId を直下に持つので、全体を1枚ぶんとして読む
+		const entries = (Array.isArray(boards) ? boards : [saved]).filter(isRecord);
+		if (entries.length > 0) {
+			this.boards = entries.slice(0, MAX_BOARDS).map((entry, index) => {
+				const board = this.boards[index] ?? this.#createBoard();
+				if (isOneOf(KEYS, entry.key)) board.key = entry.key;
+				if (SCALES.some((scale) => scale.id === entry.scaleId)) {
+					board.scaleId = entry.scaleId as string;
+				}
+				return board;
+			});
+		}
 		if (Array.isArray(tuning) && tuning.length > 0 && tuning.every(isPitchClass)) {
 			this.tuning = [...tuning];
 		}
@@ -84,8 +134,7 @@ export class Settings {
 	save(storage: Pick<Storage, 'setItem'>): void {
 		// $effect から呼ばれる。try の外で全項目を読み、依存の追跡を setItem の成否と切り離す
 		const json = JSON.stringify({
-			key: this.key,
-			scaleId: this.scaleId,
+			boards: this.boards.map((board) => ({ key: board.key, scaleId: board.scaleId })),
 			tuning: this.tuning,
 			labelMode: this.labelMode,
 			frets: this.frets,

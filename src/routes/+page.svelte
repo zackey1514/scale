@@ -17,9 +17,8 @@
 		{ value: 'degree', label: 'ディグリー' },
 		{ value: 'name', label: '音名' }
 	];
-	const openNoteOptions = $derived(
-		settings.noteNames.map((label, pitchClass) => ({ value: String(pitchClass), label }))
-	);
+	const buttonClass =
+		'inline-flex h-9 shrink-0 items-center rounded-sm border border-line px-2.5 text-sm font-semibold text-ink outline-offset-2 outline-root focus-visible:outline-2';
 
 	onMount(() => {
 		// 保存は必ず復元の後に始める。先に走ると既定値で保存済みの設定を上書きしてしまう
@@ -31,51 +30,120 @@
 </script>
 
 <svelte:head>
-	<title>{settings.key} {settings.scale.name} | ギタースケール</title>
+	<title>
+		{settings.boards.map((board) => `${board.key} ${board.scale.name}`).join(' → ')} | ギタースケール
+	</title>
 </svelte:head>
 
 <main class="mx-auto max-w-7xl px-4 py-8 sm:px-8 sm:py-12">
-	<h1 class="text-4xl leading-tight font-extrabold text-balance sm:text-6xl" style:font-stretch="125%">
-		{settings.key}
-		{settings.scale.name}
-	</h1>
+	<h1 class="sr-only">ギタースケール</h1>
 
-	<ol class="mt-5 flex flex-wrap gap-x-6 gap-y-3" aria-label="構成音">
-		{#each settings.notes as note (note.degree)}
-			<li class="flex flex-col">
-				<span class="text-sm text-muted">{note.degree}</span>
-				<span class={['text-2xl font-bold', note.isRoot && 'text-root']}>{note.name}</span>
-			</li>
-		{/each}
-	</ol>
+	{#each settings.boards as board, position (board.id)}
+		{@const headingId = `board-${board.id}`}
+		{@const openNoteOptions = board.noteNames.map((label, pitchClass) => ({
+			value: String(pitchClass),
+			label
+		}))}
+		<section
+			class={[position > 0 && 'mt-14 border-t border-line pt-10']}
+			aria-labelledby={headingId}
+		>
+			<div class="flex items-start justify-between gap-4">
+				<h2
+					id={headingId}
+					class="text-4xl leading-tight font-extrabold text-balance sm:text-6xl"
+					style:font-stretch="125%"
+				>
+					{board.key}
+					{board.scale.name}
+				</h2>
+				{#if settings.canRemoveBoard}
+					<button
+						type="button"
+						class={[buttonClass, 'mt-1.5 sm:mt-4']}
+						aria-label="{board.key} {board.scale.name} の指板を削除"
+						onclick={() => settings.removeBoard(board.id)}
+					>
+						削除
+					</button>
+				{/if}
+			</div>
 
-	<div class="mt-10 flex flex-wrap gap-x-10 gap-y-5">
-		<div class="max-w-full">
-			<span class="mb-1.5 block text-sm text-muted">キー</span>
-			<Segmented
-				label="キー"
-				options={keyOptions}
-				value={settings.key}
-				onValueChange={(value) => {
-					settings.key = value as Key;
-				}}
-			/>
+			<ol class="mt-5 flex flex-wrap gap-x-6 gap-y-3" aria-label="構成音">
+				{#each board.notes as note (note.degree)}
+					<li class="flex flex-col">
+						<span class="text-sm text-muted">{note.degree}</span>
+						<span class={['text-2xl font-bold', note.isRoot && 'text-root']}>{note.name}</span>
+					</li>
+				{/each}
+			</ol>
+
+			<div class="mt-10 flex flex-wrap gap-x-10 gap-y-5">
+				<div class="max-w-full">
+					<span class="mb-1.5 block text-sm text-muted">キー</span>
+					<Segmented
+						label="キー"
+						options={keyOptions}
+						value={board.key}
+						onValueChange={(value) => {
+							board.key = value as Key;
+						}}
+					/>
+				</div>
+				<div>
+					<span class="mb-1.5 block text-sm text-muted">スケール</span>
+					<Picker
+						label="スケール"
+						items={scaleOptions}
+						value={board.scaleId}
+						onValueChange={(value) => {
+							board.scaleId = value;
+						}}
+					/>
+				</div>
+			</div>
+
+			<div class="mt-8">
+				<Fretboard
+					tuning={settings.tuning}
+					notes={board.notes}
+					frets={settings.frets}
+					labelMode={settings.labelMode}
+					capo={settings.capo}
+					maxCapo={MAX_CAPO}
+					onCapoChange={(fret) => {
+						settings.capo = fret;
+					}}
+				>
+					{#snippet stringControl({ index, number, pitchClass })}
+						<div class="flex items-center gap-2 pr-3">
+							<span class="w-7 text-right text-xs text-muted tabular-nums">{number}弦</span>
+							<Picker
+								compact
+								label="{number}弦の開放音"
+								items={openNoteOptions}
+								value={String(pitchClass)}
+								onValueChange={(value) => settings.tune(index, Number(value))}
+							/>
+						</div>
+					{/snippet}
+				</Fretboard>
+			</div>
+		</section>
+	{/each}
+
+	{#if settings.canAddBoard}
+		<div class="mt-10">
+			<button type="button" class={buttonClass} onclick={() => settings.addBoard()}>
+				＋ 指板を追加
+			</button>
+			<p class="mt-1.5 text-sm text-muted">転調の前後など、別のキーやスケールを並べて見比べられます。</p>
 		</div>
-		<div>
-			<span class="mb-1.5 block text-sm text-muted">スケール</span>
-			<Picker
-				label="スケール"
-				items={scaleOptions}
-				value={settings.scaleId}
-				onValueChange={(value) => {
-					settings.scaleId = value;
-				}}
-			/>
-		</div>
-	</div>
+	{/if}
 
-	<section class="mt-10" aria-label="指板">
-		<div class="mb-4 flex flex-wrap items-end gap-x-10 gap-y-4">
+	<section class="mt-14 border-t border-line pt-8" aria-labelledby="shared-settings">
+		<h2 id="shared-settings" class="text-sm text-muted">すべての指板に共通の設定</h2>
+		<div class="mt-4 flex flex-wrap items-end gap-x-10 gap-y-4">
 			<div>
 				<span class="mb-1.5 block text-sm text-muted">チューニング</span>
 				<Picker
@@ -109,30 +177,5 @@
 				/>
 			</div>
 		</div>
-
-		<Fretboard
-			tuning={settings.tuning}
-			notes={settings.notes}
-			frets={settings.frets}
-			labelMode={settings.labelMode}
-			capo={settings.capo}
-			maxCapo={MAX_CAPO}
-			onCapoChange={(fret) => {
-				settings.capo = fret;
-			}}
-		>
-			{#snippet stringControl({ index, number, pitchClass })}
-				<div class="flex items-center gap-2 pr-3">
-					<span class="w-7 text-right text-xs text-muted tabular-nums">{number}弦</span>
-					<Picker
-						compact
-						label="{number}弦の開放音"
-						items={openNoteOptions}
-						value={String(pitchClass)}
-						onValueChange={(value) => settings.tune(index, Number(value))}
-					/>
-				</div>
-			{/snippet}
-		</Fretboard>
 	</section>
 </main>
