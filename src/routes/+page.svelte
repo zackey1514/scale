@@ -4,7 +4,7 @@
 	import Picker from '#lib/components/Picker.svelte';
 	import Segmented from '#lib/components/Segmented.svelte';
 	import { KEYS, type Key, SCALES, TUNINGS } from '#lib/music/index.ts';
-	import { FRET_COUNTS, type LabelMode, Settings } from '#lib/state/settings.svelte.ts';
+	import { FRET_COUNTS, type LabelMode, MAX_CAPO, Settings } from '#lib/state/settings.svelte.ts';
 
 	const settings = new Settings();
 
@@ -50,7 +50,7 @@
 	</ol>
 
 	<div class="mt-10 flex flex-wrap gap-x-10 gap-y-5">
-		<div>
+		<div class="max-w-full">
 			<span class="mb-1.5 block text-sm text-muted">キー</span>
 			<Segmented
 				label="キー"
@@ -86,7 +86,7 @@
 					onValueChange={(value) => settings.applyPreset(value)}
 				/>
 			</div>
-			<div>
+			<div class="max-w-full">
 				<span class="mb-1.5 block text-sm text-muted">マーカーの表示</span>
 				<Segmented
 					label="マーカーの表示"
@@ -97,7 +97,7 @@
 					}}
 				/>
 			</div>
-			<div>
+			<div class="max-w-full">
 				<span class="mb-1.5 block text-sm text-muted">フレット数</span>
 				<Segmented
 					label="フレット数"
@@ -115,6 +115,11 @@
 			notes={settings.notes}
 			frets={settings.frets}
 			labelMode={settings.labelMode}
+			capo={settings.capo}
+			maxCapo={MAX_CAPO}
+			onCapoChange={(fret) => {
+				settings.capo = fret;
+			}}
 		>
 			{#snippet stringControl({ index, number, pitchClass })}
 				<div class="flex items-center gap-2 pr-3">

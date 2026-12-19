@@ -16,11 +16,16 @@ import {
 export const LABEL_MODES = ['both', 'degree', 'name'] as const;
 export type LabelMode = (typeof LABEL_MODES)[number];
 export const FRET_COUNTS = [12, 15, 22, 24] as const;
+/** カポを付けられる最大のフレット。最小のフレット数(12)より手前に収める */
+export const MAX_CAPO = 11;
 
 const STORAGE_KEY = 'scale:settings';
 
 const isPitchClass = (value: unknown): value is number =>
 	typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 12;
+
+const isCapo = (value: unknown): value is number =>
+	typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_CAPO;
 
 const isOneOf = <T>(values: readonly T[], value: unknown): value is T =>
 	values.includes(value as T);
@@ -31,6 +36,8 @@ export class Settings {
 	tuning = $state([...TUNINGS[0].strings]);
 	labelMode = $state<LabelMode>('both');
 	frets = $state(15);
+	/** カポを付けたフレット。0 はカポなし */
+	capo = $state(0);
 
 	readonly scale: Scale = $derived(SCALES.find((scale) => scale.id === this.scaleId) ?? SCALES[0]);
 	readonly notes: ScaleNote[] = $derived(scaleNotes(this.key, this.scale));
@@ -63,7 +70,7 @@ export class Settings {
 			return;
 		}
 
-		const { key, scaleId, tuning, labelMode, frets } = saved;
+		const { key, scaleId, tuning, labelMode, frets, capo } = saved;
 		if (isOneOf(KEYS, key)) this.key = key;
 		if (SCALES.some((scale) => scale.id === scaleId)) this.scaleId = scaleId as string;
 		if (Array.isArray(tuning) && tuning.length > 0 && tuning.every(isPitchClass)) {
@@ -71,6 +78,7 @@ export class Settings {
 		}
 		if (isOneOf(LABEL_MODES, labelMode)) this.labelMode = labelMode;
 		if (isOneOf(FRET_COUNTS, frets)) this.frets = frets;
+		if (isCapo(capo)) this.capo = capo;
 	}
 
 	save(storage: Pick<Storage, 'setItem'>): void {
@@ -80,7 +88,8 @@ export class Settings {
 			scaleId: this.scaleId,
 			tuning: this.tuning,
 			labelMode: this.labelMode,
-			frets: this.frets
+			frets: this.frets,
+			capo: this.capo
 		});
 		try {
 			storage.setItem(STORAGE_KEY, json);
