@@ -6,6 +6,11 @@
 		/** 開放弦のピッチクラス(0〜11)。低音弦→高音弦の順 */
 		tuning: readonly number[];
 		notes: readonly ScaleNote[];
+		/** 添字がピッチクラスの音名(12個)。スケール外の音を押さえたときの表示に使う */
+		noteNames: readonly string[];
+		/** 押さえている位置。string は tuning の添字、fret は 0 が開放 */
+		held: readonly { string: number; fret: number }[];
+		onToggle: (string: number, fret: number) => void;
 		frets: number;
 		labelMode: 'both' | 'degree' | 'name';
 		/** カポを付けたフレット。0 はカポなし */
@@ -16,8 +21,19 @@
 		stringControl: Snippet<[{ index: number; number: number; pitchClass: number }]>;
 	};
 
-	let { tuning, notes, frets, labelMode, capo, maxCapo, onCapoChange, stringControl }: Props =
-		$props();
+	let {
+		tuning,
+		notes,
+		noteNames,
+		held,
+		onToggle,
+		frets,
+		labelMode,
+		capo,
+		maxCapo,
+		onCapoChange,
+		stringControl
+	}: Props = $props();
 
 	const STRING_GAP = 38;
 	const MIN_FRET_WIDTH = 40;
@@ -31,6 +47,9 @@
 	const STRING_WIDTH_MIN = 1;
 	const STRING_WIDTH_MAX = 2.5;
 	const MARKER_RADIUS = 14;
+	/** 押さえている位置を囲む輪。隣の弦の輪と重ならない大きさにする */
+	const HELD_RING_RADIUS = 17.5;
+	const HELD_RING_STROKE = 2;
 	const CAPO_WIDTH = 16;
 	/** 指板のすぐ下、カポのつまみを動かす行の高さ */
 	const CAPO_ROW_HEIGHT = 28;
@@ -120,25 +139,65 @@
 
 	const noteByPitchClass = $derived(new Map(notes.map((note) => [note.pitchClass, note])));
 
-	const markers = $derived(
-		strings.flatMap((string) =>
-			// カポより手前は押さえても鳴らないので描かない。カポの位置が開放弦の代わりになる
-			[capo, ...fretNumbers.filter((fret) => fret > capo)].flatMap((fret) => {
-				const note = noteByPitchClass.get((string.pitchClass + fret) % 12);
-				if (!note) return [];
-				const position =
+	const heldKeys = $derived(new Set(held.map(({ string, fret }) => `${string}:${fret}`)));
+
+	// カポより手前は押さえても鳴らないので除く。カポの位置が開放弦の代わりになる
+	const playableFrets = $derived([capo, ...fretNumbers.filter((fret) => fret > capo)]);
+
+	/** 押さえられる位置のすべて。スケールの構成音でなければ note は undefined */
+	const positions = $derived(
+		strings.flatMap((string, row) =>
+			playableFrets.map((fret) => {
+				const pitchClass = (string.pitchClass + fret) % 12;
+				const note = noteByPitchClass.get(pitchClass);
+				const key = `${string.index}:${fret}`;
+				const place =
 					fret === 0 ? '開放' : fret === capo ? `${fret}フレット(カポ)` : `${fret}フレット`;
 				return {
-					key: `${string.index}:${fret}`,
+					key,
+					string: string.index,
+					row,
+					fret,
 					x: fretCenterX(fret),
 					y: string.y,
 					isOpen: fret === 0,
+					isHeld: heldKeys.has(key),
 					note,
-					title: `${string.number}弦 ${position} ${note.name}(${note.degree})`
+					name: note?.name ?? noteNames[pitchClass],
+					title: `${string.number}弦 ${place} ${note ? `${note.name}(${note.degree})` : noteNames[pitchClass]}`
 				};
 			})
 		)
 	);
+
+	const markers = $derived(positions.filter((position) => position.note || position.isHeld));
+
+	// 位置のボタンは数が多いので Tab では1つにだけ止まり、矢印キーで動く
+	let cursor = $state({ row: 0, fret: 0 });
+	const tabStop = $derived(
+		positions.find((position) => position.row === cursor.row && position.fret === cursor.fret) ??
+			positions[0]
+	);
+
+	let positionButtons = $state<HTMLElement>();
+
+	function onPositionKeydown(event: KeyboardEvent) {
+		const moves: Record<string, [number, number]> = {
+			ArrowLeft: [0, -1],
+			ArrowRight: [0, 1],
+			ArrowUp: [-1, 0],
+			ArrowDown: [1, 0]
+		};
+		const move = moves[event.key];
+		if (!move || !tabStop) return;
+		event.preventDefault();
+		const row = Math.min(strings.length - 1, Math.max(0, tabStop.row + move[0]));
+		const at = playableFrets.indexOf(tabStop.fret) + move[1];
+		const fret = playableFrets[Math.min(playableFrets.length - 1, Math.max(0, at))];
+		positionButtons
+			?.querySelector<HTMLElement>(`[data-position="${strings[row].index}:${fret}"]`)
+			?.focus();
+	}
 
 	const inlays = $derived(
 		[
@@ -259,14 +318,36 @@
 				{/if}
 
 				{#each markers as marker (marker.key)}
-					{@const isRoot = marker.note.isRoot}
+					{@const isRoot = marker.note?.isRoot ?? false}
+					{@const onBoard = !marker.isOpen}
+					<!-- 押さえている間は、それ以外のマーカーを薄くしてコードの形を見やすくする -->
 					<g
-						class={isRoot ? 'fill-white' : marker.isOpen ? 'fill-ink' : 'fill-board'}
+						class={[
+							!marker.note
+								? onBoard
+									? 'fill-pearl'
+									: 'fill-ink'
+								: isRoot
+									? 'fill-white'
+									: onBoard
+										? 'fill-board'
+										: 'fill-ink',
+							held.length > 0 && !marker.isHeld && 'opacity-30'
+						]}
 						text-anchor="middle"
 						dominant-baseline="central"
 					>
-						<title>{marker.title}</title>
-						{#if marker.isOpen && !isRoot}
+						{#if !marker.note}
+							<!-- スケール外の音。構成音と見分けるため、塗らずに破線で囲む -->
+							<circle
+								class={onBoard ? 'fill-board stroke-pearl' : 'fill-paper stroke-ink'}
+								cx={marker.x}
+								cy={marker.y}
+								r={MARKER_RADIUS - OPEN_MARKER_STROKE / 2}
+								stroke-width={OPEN_MARKER_STROKE}
+								stroke-dasharray="3 2.5"
+							/>
+						{:else if marker.isOpen && !isRoot}
 							<!-- 線の外周を他のマーカーの半径に揃えるため、線幅の半分だけ内側に描く -->
 							<circle
 								class="fill-paper stroke-ink"
@@ -283,7 +364,16 @@
 								r={MARKER_RADIUS}
 							/>
 						{/if}
-						{#if labelMode === 'both'}
+						{#if marker.isHeld}
+							<circle
+								class={['fill-none', onBoard ? 'stroke-pearl' : 'stroke-ink']}
+								cx={marker.x}
+								cy={marker.y}
+								r={HELD_RING_RADIUS}
+								stroke-width={HELD_RING_STROKE}
+							/>
+						{/if}
+						{#if marker.note && labelMode === 'both'}
 							<text
 								class="font-stretch-78%"
 								x={marker.x}
@@ -301,18 +391,44 @@
 								{marker.note.degree}
 							</text>
 						{:else}
+							<!-- スケール外の音にはディグリーがないので、表示の設定によらず音名を出す -->
 							<text
 								class="font-stretch-78%"
 								x={marker.x}
 								y={marker.y}
 								font-size={SINGLE_LABEL_SIZE}
 							>
-								{labelMode === 'name' ? marker.note.name : marker.note.degree}
+								{marker.note && labelMode === 'degree' ? marker.note.degree : marker.name}
 							</text>
 						{/if}
 					</g>
 				{/each}
 			</svg>
+
+			<!-- SVG は role="img" で中を操作できないので、押す位置のボタンは上に重ねる -->
+			<div bind:this={positionButtons}>
+				{#each positions as position (position.key)}
+					<button
+						type="button"
+						class={[
+							'absolute size-8 -translate-1/2 cursor-pointer rounded-full outline-root focus-visible:outline-2',
+							position.isOpen ? 'hover:bg-ink/10' : 'hover:bg-pearl/20'
+						]}
+						style:left="{position.x}px"
+						style:top="{position.y}px"
+						data-position={position.key}
+						tabindex={position === tabStop ? 0 : -1}
+						aria-pressed={position.isHeld}
+						aria-label={position.title}
+						title={position.title}
+						onclick={() => onToggle(position.string, position.fret)}
+						onkeydown={onPositionKeydown}
+						onfocus={() => {
+							cursor = { row: position.row, fret: position.fret };
+						}}
+					></button>
+				{/each}
+			</div>
 
 			<div
 				class="absolute left-0 w-full cursor-ew-resize touch-none select-none"

@@ -9,6 +9,7 @@
 	const settings = new Settings();
 
 	const keyOptions = KEY_LABELS.map((label, pitchClass) => ({ value: String(pitchClass), label }));
+	const AUTO_ROOT = 'auto';
 	const scaleOptions = SCALES.map((scale) => ({ value: scale.id, label: scale.name }));
 	const tuningOptions = TUNINGS.map((tuning) => ({ value: tuning.id, label: tuning.name }));
 	const fretOptions = FRET_COUNTS.map((count) => ({ value: String(count), label: String(count) }));
@@ -107,6 +108,9 @@
 				<Fretboard
 					tuning={settings.tuning}
 					notes={board.notes}
+					noteNames={board.markerNames}
+					held={board.held}
+					onToggle={(string, fret) => board.toggleNote(string, fret)}
 					frets={settings.frets}
 					labelMode={settings.labelMode}
 					capo={settings.capo}
@@ -128,6 +132,64 @@
 						</div>
 					{/snippet}
 				</Fretboard>
+			</div>
+
+			<div class="mt-6 min-h-18" aria-live="polite">
+				{#if board.held.length === 0}
+					<p class="text-sm text-muted">
+						指板を押して音を選ぶと、コードを判定します。選べるのは弦ごとに1か所です。
+					</p>
+				{:else}
+					{@const [chord, ...others] = board.chords}
+					{@const rootOptions = [
+						{ value: AUTO_ROOT, label: '自動' },
+						...board.spelling.map((label, pitchClass) => ({ value: String(pitchClass), label }))
+					]}
+					<div class="flex flex-wrap items-end gap-x-10 gap-y-4">
+						<div>
+							<span class="mb-1.5 block text-sm text-muted">ルート</span>
+							<Picker
+								label="コードのルート"
+								items={rootOptions}
+								value={board.chordRoot === null ? AUTO_ROOT : String(board.chordRoot)}
+								onValueChange={(value) => {
+									board.chordRoot = value === AUTO_ROOT ? null : Number(value);
+								}}
+							/>
+						</div>
+						<div class="flex flex-col">
+							<span class="text-sm text-muted">コード</span>
+							<span class="text-4xl leading-tight font-extrabold" style:font-stretch="125%">
+								{chord?.name ?? '—'}
+							</span>
+						</div>
+						{#if chord}
+							<ol class="flex flex-wrap gap-x-5 gap-y-2" aria-label="コードの構成音">
+								{#each chord.notes as note (note.degree)}
+									<li class="flex flex-col">
+										<span class="text-sm text-muted">{note.degree}</span>
+										<span class={['text-xl font-bold', note.isRoot && 'text-root']}>{note.name}</span>
+									</li>
+								{/each}
+							</ol>
+						{:else}
+							<p class="pb-1 text-sm text-muted">
+								{board.chordRoot === null && board.held.length < 2
+									? '2音以上選ぶと判定します。'
+									: '当てはまるコードが見つかりません。'}
+							</p>
+						{/if}
+						{#if others.length > 0}
+							<div class="flex flex-col">
+								<span class="text-sm text-muted">別の解釈</span>
+								<span class="text-xl font-bold">{others.map((other) => other.name).join('、')}</span>
+							</div>
+						{/if}
+						<button type="button" class={buttonClass} onclick={() => board.release()}>
+							選択を解除
+						</button>
+					</div>
+				{/if}
 			</div>
 		</section>
 	{/each}

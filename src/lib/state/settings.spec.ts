@@ -176,6 +176,167 @@ describe('addBoard と removeBoard', () => {
 	});
 });
 
+describe('押さえた音とコード', () => {
+	// スタンダードの開放 C: 5弦3フレット、4弦2フレット、3弦開放、2弦1フレット、1弦開放
+	const holdOpenC = (settings: Settings) => {
+		const [board] = settings.boards;
+		board.toggleNote(1, 3);
+		board.toggleNote(2, 2);
+		board.toggleNote(3, 0);
+		board.toggleNote(4, 1);
+		board.toggleNote(5, 0);
+		return board;
+	};
+
+	it('何も押さえていなければコードはない', () => {
+		const [board] = new Settings().boards;
+		expect(board.held).toEqual([]);
+		expect(board.chords).toEqual([]);
+	});
+
+	it('押さえた位置を、低音弦から順に実音で返す', () => {
+		const [board] = new Settings().boards;
+		board.toggleNote(4, 1);
+		board.toggleNote(1, 3);
+		expect(board.held).toEqual([
+			{ string: 1, fret: 3, pitchClass: 0 },
+			{ string: 4, fret: 1, pitchClass: 0 }
+		]);
+	});
+
+	it('同じ位置をもう一度押すと離し、同じ弦の別の位置を押すと移る', () => {
+		const [board] = new Settings().boards;
+		board.toggleNote(0, 3);
+		board.toggleNote(0, 5);
+		expect(board.held).toEqual([{ string: 0, fret: 5, pitchClass: 9 }]);
+		board.toggleNote(0, 5);
+		expect(board.held).toEqual([]);
+	});
+
+	it('押さえた音からコードと構成音を求める', () => {
+		const board = holdOpenC(new Settings());
+		expect(board.chords.map((chord) => chord.name)).toEqual(['C']);
+		expect(board.chords[0].notes.map((note) => `${note.degree}:${note.name}`)).toEqual([
+			'1:C',
+			'3:E',
+			'5:G'
+		]);
+	});
+
+	it('いちばん低い弦の音を最低音として分数コードにする', () => {
+		const board = holdOpenC(new Settings());
+		board.toggleNote(0, 0);
+		expect(board.chords[0].name).toBe('C/E');
+	});
+
+	it('省いた構成音は notes に含めない', () => {
+		const [board] = new Settings().boards;
+		// 6弦8フレット C、4弦8フレット B♭、3弦9フレット E
+		board.toggleNote(0, 8);
+		board.toggleNote(2, 8);
+		board.toggleNote(3, 9);
+		expect(board.chords[0].name).toBe('C7');
+		expect(board.chords[0].notes.map((note) => note.name)).toEqual(['C', 'E', 'B♭']);
+	});
+
+	it('コードのルートは、その指板のキーとスケールに合わせて綴る', () => {
+		const [board] = new Settings().boards;
+		// 6弦11フレット D♯/E♭、5弦10フレット G、4弦8フレット A♯/B♭
+		board.toggleNote(0, 11);
+		board.toggleNote(1, 10);
+		board.toggleNote(2, 8);
+		board.key = 3;
+		expect(board.chords[0].name).toBe('E♭');
+		board.key = 4;
+		expect(board.chords[0].name).toBe('D♯');
+		expect(board.chords[0].notes.map((note) => note.name)).toEqual(['D♯', 'G', 'A♯']);
+	});
+
+	it('ルートを指定すると、そのルートのコードとして読む', () => {
+		const [board] = new Settings().boards;
+		// 5弦3フレット C、4弦2フレット E、3弦2フレット A。あとから2弦8フレット G を足す
+		board.toggleNote(1, 3);
+		board.toggleNote(2, 2);
+		board.toggleNote(3, 2);
+		expect(board.chords.map((chord) => chord.name)).toEqual(['Am/C']);
+		board.toggleNote(4, 8);
+		expect(board.chords.map((chord) => chord.name)).toEqual(['C6', 'Am7/C']);
+		board.chordRoot = 9;
+		expect(board.chords.map((chord) => chord.name)).toEqual(['Am7/C']);
+		board.chordRoot = null;
+		expect(board.chords[0].name).toBe('C6');
+	});
+
+	it('指定したルートは、押さえていなくても構成音に含める', () => {
+		const [board] = new Settings().boards;
+		// 4弦2フレット E、3弦3フレット B♭
+		board.toggleNote(2, 2);
+		board.toggleNote(3, 3);
+		expect(board.chords).toEqual([]);
+		board.chordRoot = 0;
+		expect(board.chords[0].name).toBe('C7');
+		expect(board.chords[0].notes.map((note) => note.name)).toEqual(['C', 'E', 'B♭']);
+	});
+
+	it('ルートを指定しても、何も押さえていなければコードはない', () => {
+		const [board] = new Settings().boards;
+		board.chordRoot = 0;
+		expect(board.chords).toEqual([]);
+	});
+
+	it('スケール外の音のマーカーは、コードの構成音としての綴りにする', () => {
+		const [board] = new Settings().boards;
+		board.key = 3;
+		board.scaleId = 'minor-pentatonic';
+		expect(board.markerNames[4]).toBe('E');
+		// 6弦2フレット G♭、5弦1フレット B♭、4弦2フレット E。G♭7 の ♭7 は F♭
+		board.toggleNote(0, 2);
+		board.toggleNote(1, 1);
+		board.toggleNote(2, 2);
+		expect(board.chords[0].name).toBe('G♭7');
+		expect(board.markerNames[4]).toBe('F♭');
+		expect(board.markerNames[6]).toBe('G♭');
+	});
+
+	it('チューニングを変えると、同じ位置でも音とコードが変わる', () => {
+		const settings = new Settings();
+		const board = holdOpenC(settings);
+		// 3弦を G から G♯ に上げると、C E G が C E G♯ になる
+		settings.tune(3, 8);
+		expect(board.chords[0].name).toBe('Caug');
+	});
+
+	it('カポより手前とフレット数の外の位置は鳴らさず、設定を戻せばまた鳴る', () => {
+		const settings = new Settings();
+		const board = holdOpenC(settings);
+		settings.capo = 2;
+		expect(board.held.map((note) => note.string)).toEqual([1, 2]);
+		settings.capo = 0;
+		expect(board.held).toHaveLength(5);
+
+		board.toggleNote(0, 15);
+		settings.frets = 12;
+		expect(board.held.map((note) => note.string)).not.toContain(0);
+	});
+
+	it('release ですべて離す', () => {
+		const board = holdOpenC(new Settings());
+		board.release();
+		expect(board.held).toEqual([]);
+	});
+
+	it('押さえた位置は指板ごとで、追加した指板には引き継がず、保存もしない', () => {
+		const settings = new Settings();
+		holdOpenC(settings);
+		settings.addBoard();
+		expect(settings.boards[1].held).toEqual([]);
+
+		const storage = fakeStorage();
+		settings.save(storage);
+		expect(storage.items.get(STORAGE_KEY)).not.toContain('fingering');
+	});
+});
+
 describe('tune', () => {
 	it('指定した弦だけを変える', () => {
 		const settings = new Settings();

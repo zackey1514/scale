@@ -1,6 +1,9 @@
 import {
+	chordName,
+	detectChords,
 	findTuning,
 	keyName,
+	mod,
 	pitchClass,
 	pitchClassName,
 	prefersFlats,
@@ -38,13 +41,30 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isOneOf = <T>(values: readonly T[], value: unknown): value is T =>
 	values.includes(value as T);
 
+/** 押さえている位置。string は tuning の添字、fret は 0 が開放 */
+export type HeldNote = { string: number; fret: number; pitchClass: number };
+/** 判定したコード。notes は鳴っている構成音で、degree はコードのルートから数える */
+export type NamedChord = { name: string; notes: ScaleNote[] };
+
+/** 押さえた音を実音にするのに要る、楽器側の設定 */
+type Instrument = {
+	readonly tuning: readonly number[];
+	readonly capo: number;
+	readonly frets: number;
+};
+
 /** 指板1枚ぶんのキーとスケール。転調の前後を見比べるために複数並べる */
 export class Board {
 	/** 一覧の中で指板を見分けるための番号。保存はしない */
 	readonly id: number;
+	readonly #instrument: Instrument;
 	/** ルートのピッチクラス。♯ と ♭ のどちらで綴るかは持たず、スケールから keyName で決める */
 	key = $state(0);
 	scaleId = $state(SCALES[0].id);
+	/** コードを判定するために押さえた位置。弦(tuning の添字)ごとにフレットを1つ。保存はしない */
+	fingering = $state<Record<number, number>>({});
+	/** コードのルートのピッチクラス。null なら押さえた音から決める。保存はしない */
+	chordRoot = $state<number | null>(null);
 
 	readonly scale: Scale = $derived(SCALES.find((scale) => scale.id === this.scaleId) ?? SCALES[0]);
 	readonly keyName: string = $derived(keyName(this.key, this.scale));
@@ -53,9 +73,60 @@ export class Board {
 		const flat = prefersFlats(this.notes);
 		return Array.from({ length: 12 }, (_, pitchClass) => pitchClassName(pitchClass, flat));
 	});
+	/** 12音の音名。スケールの構成音はスケールでの綴り(E♯ など)、それ以外は noteNames */
+	readonly spelling: string[] = $derived.by(() => {
+		const names = [...this.noteNames];
+		for (const note of this.notes) names[note.pitchClass] = note.name;
+		return names;
+	});
 
-	constructor(id: number) {
+	/** 鳴っている音。低音弦から順に並ぶ */
+	readonly held: HeldNote[] = $derived.by(() => {
+		const { tuning, capo, frets } = this.#instrument;
+		return tuning.flatMap((open, string) => {
+			const fret = this.fingering[string];
+			// カポやフレット数を変えて鳴らせなくなった位置は、消さずに隠す。設定を戻せばまた出る
+			if (fret === undefined || fret < capo || fret > frets) return [];
+			return { string, fret, pitchClass: mod(open + fret, 12) };
+		});
+	});
+	/** 押さえた音から判定したコード。先頭がいちばん有力で、残りは別の解釈 */
+	readonly chords: NamedChord[] = $derived.by(() => {
+		// チューニングは音の高さ(オクターブ)を持たないので、いちばん低い弦の音を最低音とみなす
+		const sounding = this.held.map((note) => note.pitchClass);
+		if (sounding.length === 0) return [];
+		return detectChords(sounding, this.chordRoot ?? undefined).map((chord) => ({
+			name: chordName(chord, this.spelling),
+			// 指定したルートは、押さえていなくても構成音として出す
+			notes: scaleNotes(this.spelling[chord.root], chord.type).filter(
+				(note) => sounding.includes(note.pitchClass) || note.pitchClass === this.chordRoot
+			)
+		}));
+	});
+
+	/** 指板のマーカーに出す音名。スケール外の音は、判定したコードの構成音としての綴りに合わせる */
+	readonly markerNames: string[] = $derived.by(() => {
+		const names = [...this.spelling];
+		const inScale = new Set(this.notes.map((note) => note.pitchClass));
+		for (const note of this.chords[0]?.notes ?? []) {
+			if (!inScale.has(note.pitchClass)) names[note.pitchClass] = note.name;
+		}
+		return names;
+	});
+
+	constructor(id: number, instrument: Instrument) {
 		this.id = id;
+		this.#instrument = instrument;
+	}
+
+	/** 押さえていなければ押さえ、同じ位置なら離す。同じ弦の別の位置を押さえていたら移す */
+	toggleNote(string: number, fret: number): void {
+		if (this.fingering[string] === fret) delete this.fingering[string];
+		else this.fingering[string] = fret;
+	}
+
+	release(): void {
+		this.fingering = {};
 	}
 }
 
@@ -74,7 +145,7 @@ export class Settings {
 	readonly canRemoveBoard: boolean = $derived(this.boards.length > 1);
 
 	#createBoard(): Board {
-		return new Board(this.#nextBoardId++);
+		return new Board(this.#nextBoardId++, this);
 	}
 
 	/** 末尾の指板と同じキーとスケールで追加する。そこから転調先に変えていく想定 */

@@ -1,5 +1,6 @@
 import {
-	accidentalOffset,
+	degreeInterval,
+	degreeStep,
 	keySpellings,
 	LETTER_PITCH_CLASSES,
 	LETTERS,
@@ -51,17 +52,13 @@ export type ScaleNote = {
 };
 
 /** ディグリーの数字に対応する幹音で綴ったときの、各構成音の幹音と臨時記号の数(♯ が正) */
-function spell(key: string, scale: Scale) {
+function spell(key: string, scale: Pick<Scale, 'degrees'>) {
 	const rootLetter = letterIndex(key);
 	const rootPitchClass = pitchClass(key);
 
 	return scale.degrees.map((degree) => {
-		const step = Number.parseInt(degree.replace(/[♯♭]/g, ''), 10) - 1;
-		const letter = (rootLetter + step) % 7;
-		const notePitchClass = mod(
-			rootPitchClass + LETTER_PITCH_CLASSES[step] + accidentalOffset(degree),
-			12
-		);
+		const letter = (rootLetter + degreeStep(degree)) % 7;
+		const notePitchClass = mod(rootPitchClass + degreeInterval(degree), 12);
 		const accidental = mod(notePitchClass - LETTER_PITCH_CLASSES[letter] + 6, 12) - 6;
 		return { degree, letter, accidental, pitchClass: notePitchClass };
 	});
@@ -71,8 +68,9 @@ function spell(key: string, scale: Scale) {
  * キーとスケールから構成音を求める。
  * 音名はディグリーの数字に対応する幹音で綴る(F メジャーの4度は A♯ ではなく B♭)。
  * ダブルシャープやダブルフラットになる音だけは、読みやすい異名同音に置き換える。
+ * コードの構成音も同じ綴り方なので、degrees だけあれば ChordType も渡せる。
  */
-export function scaleNotes(key: string, scale: Scale): ScaleNote[] {
+export function scaleNotes(key: string, scale: Pick<Scale, 'degrees'>): ScaleNote[] {
 	const flatKey = key.includes('♭');
 
 	return spell(key, scale).map(({ degree, letter, accidental, pitchClass }) => ({

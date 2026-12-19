@@ -49,3 +49,13 @@ export function pitchClass(name: string): number {
 export function pitchClassName(pitchClass: number, flat = false): string {
 	return (flat ? FLAT_NAMES : SHARP_NAMES)[mod(pitchClass, 12)];
 }
+
+/** ディグリー('♭3'、'♯11' など)の数字が、ルートの幹音から数えて何番目の幹音か(0〜6) */
+export function degreeStep(degree: string): number {
+	return mod(Number.parseInt(degree.replace(/[♯♭]/g, ''), 10) - 1, 7);
+}
+
+/** ディグリーの、ルートからの半音数(0〜11) */
+export function degreeInterval(degree: string): number {
+	return mod(LETTER_PITCH_CLASSES[degreeStep(degree)] + accidentalOffset(degree), 12);
+}
